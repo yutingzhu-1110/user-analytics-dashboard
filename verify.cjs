@@ -15,13 +15,13 @@ for (const file of allowed) {
 }
 // Only publish reviewed captures from the synthetic demo, not arbitrary screenshots.
 const previews = {
-  "overview.png": "c4f6d409d9ae5777dbe5a3ab125bc2ee07adc19028bd2a81d6c654abc1bcf943",
-  "new.png": "559326248544c19cf9df9f20428987a5b10695afde51add14fd82492f876cb80",
-  "returning.png": "36552ce1ea874ffd38b3e6a53ab13ca9fafd53ad39447e7002ff977e15f7884b",
-  "channels.png": "eede7986d1ab951c32d2b9e7365a96ae7ee155af9344369e4262668912f20212",
-  "journey.png": "28e8dc521c8df1cc0e6355f4a46c26804cf951605c5cdba54e2bc689bca64e42",
+  "overview.png": "91736728311a7035d1752b7b11babe5ae69e2468e91da78c8faeaf1fcf7468e9",
+  "new.png": "7dc504a081162d93bcb3dd769ffbe607b51fe495237be29c1f104db14968d0a5",
+  "returning.png": "61103c1f93881309f7470e5d77374f2c2e14933b71bc0a09e9791656b42ebd9e",
+  "channels.png": "a5e6a7f1dae5573d35eea01dba261d199a08e44e72c7455528c1bf19f88570e6",
+  "journey.png": "1c085ee2b9c9d6d288ca6e81d387fa9079df60aa8424b7fe016703aad5a931c4",
   "live.png": "f815147a4bb79975c658ce73c1ed684b0dd3633184755e0cb4a604a9d44899e4",
-  "filters.gif": "a59d2e669bc571b1f199672b445613b55bdca82aef7659eb403f479617ec57b8"
+  "filters.gif": "576d8d5030b9a7c8ae1f7044ae65b022058b1c9a102800b146be9ec7d1159465"
 };
 const previewDir = path.join(__dirname, "preview");
 assert(fs.lstatSync(previewDir).isDirectory());
@@ -39,7 +39,7 @@ for (const [name, hash] of Object.entries(previews)) {
 }
 const html = read("index.html");
 assert.match(html, /connect-src 'none'/);
-assert.deepEqual([...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]), ["demo.js", "dashboard.js"]);
+assert.deepEqual([...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]), ["demo.js?v=stars1", "dashboard.js?v=stars1"]);
 const ui = read("dashboard.js"), engine = read("demo.js");
 for (const source of [engine, ui, html]) {
   assert(!/fetch\s*\(|XMLHttpRequest|WebSocket|localStorage|sendBeacon|data:.*base64|[a-z0-9+/]{80,}|[a-z]:\\|@[a-z\d.-]+\.[a-z]+/i.test(source));
@@ -85,23 +85,41 @@ const context = vm.createContext({
 vm.runInContext(engine, context);
 const { db, group } = vm.runInContext("demo", context);
 for (let m = 1; m <= 12; m++) {
-  const [orders, ledger] = group(m + "|*|*|*|*");
-  assert.equal(ledger[0][3], ledger.slice(1).reduce((n, row) => n + row[3], 0));
+  const orders = group(m + "|*|*|*|*");
+  for (const row of orders) {
+    const [tasks, done, badges, points, firstTasks, firstDone, firstBadges, firstPoints] = row.slice(35);
+    assert(tasks >= 4 * row[2] && tasks <= 12 * row[2]);
+    assert(tasks >= done && done >= badges && badges >= 0);
+    assert.equal(points, 5 * done + 3 * badges);
+    assert(firstTasks <= tasks && firstDone <= done && firstBadges <= badges);
+    assert.equal(firstPoints, 5 * firstDone + 3 * firstBadges);
+    assert(row[43] + row[44] <= points);
+  }
   for (const h of [1, 3, 6, 12]) {
     const rows = Object.values(db.journeys[m + ":" + h]).flat();
-    const base = group((m - h) + "|*|*|*|*")[0].reduce((sum, r) => sum + r[1], 0);
+    const initial = group((m - h) + "|*|*|*|*");
+    const base = initial.reduce((sum, r) => sum + r[1], 0);
     assert.equal(rows.length, base);
+    assert.equal(rows.reduce((s,r) => s + r[9], 0), initial.reduce((s,r) => s + r[38], 0));
+    assert(rows.every(r => r[1] || (!r[7] && !r[8])));
     if (h === 1) assert.equal(rows.filter(r => r[1]).length, orders.reduce((sum, r) => sum + r[4] + r[5], 0));
   }
 }
 vm.runInContext(ui, context);
 for (const [tab, title] of [
-  ["经营总览","新老客增长与利润贡献"], ["新客质量","新客跨月复购"],
+  ["经营总览","新老客增长与积分贡献"], ["新客质量","新客任务与徽章"],
   ["老客经营","老客增长来源"], ["直客与付费","客群来源与贡献"],
   ["用户迁移与价值","客群累计贡献"]
 ]) {
   root.findButton(tab).events.click();
   assert(root.text.includes(title), title);
+  assert(root.text.includes("星积分"), tab);
   assert(!/NaN|Infinity|undefined/.test(root.text), tab);
+  if (root.findButton("徽章")) {
+    root.findButton("徽章").events.click();
+    assert(root.text.includes("徽章获取率"));
+    root.findButton("完成").events.click();
+    assert(root.text.includes("任务完成率"));
+  }
 }
-console.log("OK: static files, synthetic ledger, 48 cohorts, 5 dashboard tabs");
+console.log("OK: static files, fictional rewards, 48 cohorts, 5 dashboard tabs");

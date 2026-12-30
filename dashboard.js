@@ -53,7 +53,7 @@ function resize(){
 function mountNav(root){
  const nav=root.querySelector("nav")
  anchors=[...root.querySelectorAll("article h2,article [data-module],article .scopeRows")]
- const short={"N3":"新客下单拆分","N5":"新客价值与 LTV","D1":"直客与付费交叉","D3":"客群价值拆分","R2":"业绩、复购与留存"}
+ const short={"N3":"新客下单拆分","N5":"新客任务与徽章","D1":"直客与付费交叉","D3":"客群价值拆分","R2":"业绩、复购与留存"}
  sectionButtons=anchors.map((a,i)=>{
    const id=a.querySelector('i')?.textContent||"·"
    const text=a.dataset.module||short[id]||(a.classList.contains("scopeRows")?"商品系列":a.textContent.slice(id.length))
@@ -103,7 +103,7 @@ const compact = (v) => !valid(v) ? "—" : Math.abs(v) >= 1e8 ? num(v / 1e8, 2) 
 const pct = (v, d = 1) => valid(v) ? num(v * 100, d) + "%" : "—";
 const sign = (v) => v > 0 ? "+" : "";
 const diff = (a, b, points = false) => points ? (a - b) * 100 : div(a, b) - 1;
-const initial = { m: String(db.last), s: all, p: all, c: all, r: all, g: all, dim: "s", tag: "2", path: "c", mode: "列占比", method: false, rank: "users", ltab: "成交渠道", view: "总览", detail: "c", audience: "2", mix: "3", rate: "收入", acq: "渠道", metric: "", series: "规模", notice: "", lag: "1", origin: "3", bridge: "环比", target: "Home", journeyMode: "行占比" };
+const initial = { m: String(db.last), s: all, p: all, c: all, r: all, g: all, dim: "s", tag: "2", path: "c", mode: "列占比", method: false, rank: "users", ltab: "成交渠道", view: "总览", detail: "c", audience: "2", mix: "3", rate: "完成", acq: "渠道", metric: "", series: "规模", notice: "", lag: "1", origin: "3", bridge: "环比", target: "Home", journeyMode: "行占比" };
 const viewNames = { "总览": "经营总览", "新客专项": "新客质量", "老客专项": "老客经营", "直客专项": "直客与付费", "价值与流向": "用户迁移与价值" };
 const dims = { s: "市场", p: "品类", c: "成交渠道", r: "触达渠道", g: "业务细分" };
 const id = (m, f, raw = false) => [m, f.s, f.p, raw || f.r === all ? f.c : f.c === all ? "R" + f.r : f.c + "~" + f.r].join("|");
@@ -119,9 +119,9 @@ function groupRows(key) { return demo.group(key); }
 function available(f) {
     if (f.view === "价值与流向")
         return entryKeys(+f.m, +f.lag, f).length > 0;
-    const [orders, ledger] = groupRows(id(+f.m, f) + "|" + f.g);
+    const orders = groupRows(id(+f.m, f) + "|" + f.g);
     const included = (r) => f.view !== "新客专项" || Math.floor(r[0] / 10) === 1;
-    return orders.some(included) || ledger.some(included);
+    return orders.some(included);
 }
 const windows = [1, 3, 6, 12];
 const journeyKeys = new Map();
@@ -132,16 +132,16 @@ function entryKeys(m, h, f) {
     return journeyKeys.get(period).filter(([, s, p, c, r, g]) => (f.s === all || f.s === s) && (f.p === all || f.p === p || f.p === "Art" && artItems.includes(p)) &&
         (f.c === all || f.c === c) && (f.r === all || f.r === r) && (f.g === all || f.g === g));
 }
-const zeroPath = () => ({ n: 0, orders: 0, cm: 0, historical: 0, baseCM: 0, laterCM: 0, gmv: 0, totalOrders: 0, returned: 0, mature: 0, rep30: 0, kept: 0, crossSell: 0 });
+const zeroPath = () => ({ n: 0, orders: 0, points: 0, badges: 0, basePoints: 0, laterPoints: 0, tasks: 0, totalOrders: 0, returned: 0, mature: 0, rep30: 0, kept: 0, crossSell: 0 });
 const pathList = (n) => Array.from({ length: n }, zeroPath);
 function addPath(a, r, bit) {
     a.n += r[5];
     a.orders += r[6];
-    a.cm += r[7];
-    a.historical += r[8];
-    a.baseCM += r[9];
-    a.laterCM += r[10];
-    a.gmv += r[11];
+    a.points += r[7];
+    a.badges += r[8];
+    a.basePoints += r[9];
+    a.laterPoints += r[10];
+    a.tasks += r[11];
     a.totalOrders += r[12];
     a.returned += r[13];
     a.mature += r[14];
@@ -193,59 +193,34 @@ function inCohort(code, tag, mask) {
     return code < 20 && (tag === 2 || Math.floor(code / 10) === tag) &&
         (mask === 7 ? !!(group & 1) : mask === 0 || mask === group);
 }
-function financials(rows, filter) {
-    const sums = Array(16).fill(0);
-    let hasFinance = false;
-    for (const row of rows) {
-        if (filter ? row[0] === 99 || !filter(row[0]) : row[0] !== 99)
-            continue;
-        hasFinance = true;
-        for (let i = 1; i < 16; i++)
-            sums[i] += row[i];
-    }
-    const [, fu, finOrders, cm, rev, gmv, qty, net, firstCM, firstGMV, firstRev, firstQty, firstNet, directCM, paidCM, currentOrders] = sums;
-    return { hasFinance, fu, finOrders, cm, rev, gmv, qty, net, firstCM, firstGMV, firstRev, firstQty, firstNet, directCM, paidCM, currentOrders };
-}
-const ratio = (a, b) => valid(a) && valid(b) && b !== 0 ? a / b : NaN;
 function slice(m, f, tag = 2, mask = 0) {
-    const [orders, ledger] = groupRows(id(m, f) + "|" + f.g);
-    const sums = Array(35).fill(0);
-    let old = 0, fresh = 0, dc = 0, dcorders = 0, firstD = 0, firstP = 0, dcm = 0, unknownCM = 0;
+    const orders = groupRows(id(m, f) + "|" + f.g);
+    const sums = Array(45).fill(0);
+    let old = 0, fresh = 0;
     for (const r of orders) {
         if (!inCohort(r[0], tag, mask))
             continue;
-        for (let i = 1; i < 35; i++)
+        for (let i = 1; i < sums.length; i++)
             sums[i] += r[i];
         if (r[0] >= 10)
             fresh += r[1];
         else
             old += r[1];
-        if ((r[0] % 10) & 1) {
-            dc += r[1];
-            dcorders += r[2];
-            firstD += r[8];
-            firstP += r[1] - r[8] - r[14];
-        }
-    }
-    const whole = tag === 2 && !mask;
-    const fin = financials(ledger, whole ? undefined : code => inCohort(code, tag, mask));
-    for (const r of ledger) {
-        if (whole && (r[0] === 30 || r[0] === 31))
-            unknownCM += r[3];
-        if (inCohort(r[0], tag, mask) && ((r[0] % 10) & 1))
-            dcm += r[3];
     }
     const [, base, unique, repeats, held, converted, dorders, porders] = sums;
     const [dp, pd, dlead, tied, firsts, both, later, bothHere, dHere, pHere] = sums.slice(25);
-    return { ...fin, base, unique, repeats, held, converted, dorders, porders, old, fresh, dc, dcorders, firstD, firstP, dcm, unknownCM,
+    const [tasks, done, badges, points, firstTasks, firstDone, firstBadges, firstPoints, directPoints, paidPoints] = sums.slice(35);
+    return { base, unique, repeats, held, converted, dorders, porders, old, fresh,
         dp, pd, dlead, tied, firsts, both, later, bothHere, dHere, pHere,
-        rep: div(repeats, base), value: div(fin.cm - unknownCM, fin.fu), asp: ratio(fin.gmv, fin.qty), tr: ratio(f.rate === "净收入" ? fin.net : fin.rev, fin.gmv),
+        tasks, done, badges, points, firstTasks, firstDone, firstBadges, firstPoints, directPoints, paidPoints,
+        rep: div(repeats, base), value: div(points, base), packSize: div(tasks, unique),
+        taskRate: div(f.rate === "完成" ? done : badges, tasks),
         sources: sums.slice(8, 15), origins: sums.slice(15, 20), ages: sums.slice(20, 25) };
 }
 function read(m, f, tag = 2, mask = 0) {
     const z = slice(m, f, tag, mask);
     const a = tag === 2 && !mask ? demo.visits(m, f) : NaN;
-    return { ...z, a, users: z.base, orders: z.unique, cr: div(z.base, a), freq: div(z.unique, z.base) };
+    return { ...z, a, users: z.base, orders: z.unique, conversion: div(z.base, a), freq: div(z.unique, z.base) };
 }
 function audienceFor(f) {
     const direct = f.view === "直客专项";
@@ -265,13 +240,7 @@ function stats(m, f, tag) {
     const kept = tag === 0 ? cohort.held : tag === 1 ? cohort.converted : cohort.held + cohort.converted;
     return { ...z, kept, prev: last.base, ret: div(kept, last.base), mom: diff(z.users, slice(compareKey(m, 1), f, tag).base), yoy: diff(z.users, slice(compareKey(m, 12), f, tag).base) };
 }
-function model(m, f) {
-    const z = slice(m, f, 1);
-    if (!z.base || !z.unique)
-        return null;
-    const frequency = 1 + 3 * z.rep, gain = z.rev / z.unique, cost = (z.rev - z.cm) / z.unique;
-    return { n: z.base, u: z.base, r: z.rev, frequency, gain, cost, net: frequency * (gain - cost) };
-}
+
 function dismissKpi(card) {
     const tip = document.getElementById("kpi-tip");
     if (!tip?.dataset.metric || card && card.dataset.metric !== tip.dataset.metric)
@@ -313,7 +282,7 @@ function Board() {
     const accent = t.text.link, muted = t.text.secondary, thin = t.stroke.secondary, ink = t.text.primary;
     const palette = t.chart.sequence, up = palette[2] || accent, down = palette[3] || muted;
     const time = periodLabel(m) + (partial(m) ? ` · 1–${+db.periods[m].slice(-2)} 日` : "");
-    const grain = `${name(f.s)} / ${productLabel(f.p)} / ${name(f.g)} · 财务 ${name(f.c)} × 触达渠道 ${name(f.r)}`;
+    const grain = `${name(f.s)} / ${productLabel(f.p)} / ${name(f.g)} · 成交渠道 ${name(f.c)} × 触达渠道 ${name(f.r)}`;
     const scopeLabel = "商品系列";
     const choices = { s: db.sites, p: groups, c: db.channels, r: db.channels, g: scopes };
     const showArt = f.p === "Art" || artItems.includes(f.p);
@@ -324,7 +293,7 @@ function Board() {
         change({ [k]: f[k] === v ? reset : v });
     };
     const scoped = f.g !== all, isNew = f.view === "新客专项", isDirect = f.view === "直客专项";
-    const rateName = f.rate === "收入" ? "TR%" : "净 TR%";
+    const rateName = f.rate === "完成" ? "任务完成率" : "徽章获取率";
     const pick = (label, value, values, onChange, fmt = name) => createNode("div", { className: "field" },
         createNode("small", null, label),
         createNode(Select, { value: value, onChange: onChange, options: values.map(v => ({ value: v, label: fmt(v) })), style: { width: "100%" } }));
@@ -421,18 +390,18 @@ function Board() {
     const monthList = Array.from({ length: m }, (_, i) => 1 + i);
     function trend(label, field, unit) {
         const vals = monthList.map(j => point(j)[field]);
-        const v = current[field], rate = ["cr", "tr", "share", "rep"].includes(field), money = field === "cm";
-        const format = (n) => rate ? pct(n, 3) : num(n, field === "asp" || field === "freq" ? 2 : 0);
-        if (!valid(v) && (field === "a" || field === "cr"))
+        const v = current[field], rate = ["conversion", "taskRate", "share", "rep"].includes(field), score = field === "points";
+        const format = (n) => rate ? pct(n, 3) : num(n, field === "packSize" || field === "freq" ? 2 : 0);
+        if (!valid(v) && (field === "a" || field === "conversion"))
             return null;
         const hi = Math.max(...vals.filter(valid)), lo = Math.min(...vals.filter(valid)), span = hi - lo || 1;
         const pts = vals.map((y, i) => [4 + i * 124 / Math.max(1, vals.length - 1), 30 - 25 * (y - lo) / span, i]).filter(a => valid(a[1]));
         const line = pts.map(a => a.slice(0, 2).join(",")).join(" ");
-        const exact = (n) => !valid(n) ? "—" : (money ? num(n, 2) : format(n)) + unit;
+        const exact = (n) => !valid(n) ? "—" : (score ? num(n, 2) : format(n)) + unit;
         function changeFrom(value, base) {
             if (!valid(value) || !valid(base))
                 return "—";
-            if (money && base <= 0)
+            if (score && base <= 0)
                 return createNode("b", null,
                     sign(value - base) + compact(value - base),
                     "点");
@@ -506,7 +475,7 @@ function Board() {
                 label,
                 " \u00B7 ",
                 unit || "%"),
-            createNode("strong", null, rate ? pct(v, 2) : field === "asp" || field === "freq" ? format(v) : compact(v)),
+            createNode("strong", null, rate ? pct(v, 2) : field === "packSize" || field === "freq" ? format(v) : compact(v)),
             createNode("div", { className: "comparisons" },
                 createNode("span", null,
                     "环比 ",
@@ -520,7 +489,7 @@ function Board() {
     }
     const tag = Number(f.tag);
     const dim = f.dim;
-    const ranking = (dim === "p" ? productsForComparison : choices[dim]).slice(1).map(v => ({ v, z: stats(m, { ...f, [dim]: v }, tag) })).filter(({ z }) => z.base > 0 || z.hasFinance);
+    const ranking = (dim === "p" ? productsForComparison : choices[dim]).slice(1).map(v => ({ v, z: stats(m, { ...f, [dim]: v }, tag) })).filter(({ z }) => z.base > 0);
     const sortKey = f.rank;
     ranking.sort((a, b) => (b.z[sortKey] ?? -Infinity) - (a.z[sortKey] ?? -Infinity));
     const peak = Math.max(1, ...ranking.map(r => r.z.users));
@@ -534,129 +503,73 @@ function Board() {
     const flow = targets.map(v => read(m, { ...f, [axis]: v }, selectedTag, mask));
     const matrix = origins.map((src, i) => flow.map(z => channelPath ? z.sources[i] : z.origins[i]));
     const biggest = Math.max(1, ...matrix.flat());
-    const l = model(m, f);
     const byProduct = f.ltab === "成交品类";
-    const lItems = (byProduct ? productsForComparison : db.channels).slice(1).map(v => ({ v, z: model(m, { ...f, [byProduct ? "p" : "c"]: v }) })).filter(r => r.z !== null);
+    const rewardItems = isNew ? (byProduct ? productsForComparison : db.channels).slice(1)
+        .map(v => ({ v, z: slice(m, { ...f, [byProduct ? "p" : "c"]: v }, 1) })).filter(r => r.z.base) : [];
     const full = f.view === "总览", isJourney = f.view === "价值与流向";
     const cycle = monthList.slice(-4);
-    const labelsBySort = { users: "成交人数", cm: "CM2", rep: "月内复购率", ret: "M1 留存" };
+    const labelsBySort = { users: "成交人数", points: "星积分", rep: "月内复购率", ret: "M1 留存" };
     const aud = Number(f.audience), mix = Number(f.mix);
     const cross = slice(m, f, aud, 3), directSet = slice(m, f, aud, 7), pool = slice(m, f, aud);
     const target = slice(m, f, aud, mix), previous = slice(compareKey(m, 1), f, aud, mix);
     const newNow = slice(m, f, 1), newPrev = slice(compareKey(m, 1), f, 1);
     const aim = isNew ? newNow : target;
-    const price = (z) => [num(z.asp, 2), pct(z.tr, 2), compact(z.cm), num(z.value, 2)];
-    const priceTitles = ["ASP / 点", rateName, "CM2 / 点", "人均 CM2 / 点"];
+    const rewardCells = (z) => [num(z.packSize, 2), pct(z.taskRate, 2), compact(z.points), num(z.value, 2)];
+    const rewardTitles = ["单均任务 / 项", rateName, "星积分 / 点", "人均星积分 / 点"];
     const extra = (label, v, d) => createNode("span", { title: label },
         num(v),
         meter(div(v, d)));
-    const noVisit = !valid(current.a) || !valid(current.cr);
-    const cmTitle = segmented ? "客群 CM2" : "财务 CM2";
-    const ledger = groupRows(id(m, f) + "|" + f.g)[1];
-    const noUid = financials(ledger, code => code === 30);
-    const noKey = financials(ledger, code => code === 31);
-    const unknown = financials(ledger, code => code === 30 || code === 31);
-    const inactive = financials(ledger, code => code === 0);
-    const linked = now.finOrders - noUid.finOrders;
-    const coverage = div(linked, now.finOrders);
-    function reconciliation() {
-        const line = (label, z, unassigned = false) => [
-            label, num(z.finOrders), unassigned ? "—" : num(z.fu), num(z.gmv, 2), num(z.rev, 2), num(z.net, 2),
-            num(z.qty, 4), num(ratio(z.gmv, z.qty), 2), pct(ratio(f.rate === "净收入" ? z.net : z.rev, z.gmv), 2),
-            createNode("b", null, num(z.cm, 2))
-        ];
-        return createNode("details", { className: "reconciliation" },
-            createNode("summary", null,
-                "财务核对 \u00B7 同筛选全客群　",
-                createNode("span", null,
-                    "财务主单归因率 ",
-                    createNode("b", null, pct(coverage, 2))),
-                createNode("span", null,
-                    "未归因 CM2 ",
-                    createNode("b", null,
-                        num(unknown.cm, 2),
-                        " 点")),
-                createNode("span", null,
-                    "财务 CM2 合计 ",
-                    createNode("b", null,
-                        num(now.cm, 2),
-                        " 点"))),
-            createNode("p", null,
-                time,
-                " \u00B7 ",
-                grain,
-                " \u00B7 不限新老客及交叉身份。以下收入、损益和数量按入账日统计，均含历史订单。"),
-            grid(["财务归属", "有号主单 / 单", "归因 UID / 人", "GMV / 点", "收入 / 点", "净收入 / 点", "财务数量", "ASP / 点", rateName, "CM2 / 点"], [
-                line("新客", fresh), line("老客", old), line("未归因", unknown, true), line("财务合计", now)
-            ]),
-            createNode("p", null,
-                "有主单号的财务订单 ",
-                num(now.finOrders),
-                " 单，关联到当月下单 ",
-                num(now.currentOrders),
-                " 单（",
-                pct(div(now.currentOrders, now.finOrders), 2),
-                "）， 关联到往月下单 ",
-                num(linked - now.currentOrders),
-                " 单，合计归因 ",
-                num(linked),
-                " 单。"),
-            createNode("p", null,
-                "未归因 CM2：有号但未找到唯一用户 ",
-                num(noUid.cm, 2),
-                " 点（",
-                num(noUid.finOrders),
-                " 单），无主单号 ",
-                num(noKey.cm, 2),
-                " 点。 无号金额计入合计，不进主单归因率；未归因不摊给客群，不计人均。分项四舍五入可能有分币尾差。"),
-            createNode("small", null,
-                "老客含当月未下单、仅有历史订单入账的 ",
-                num(inactive.fu),
-                " 人，CM2 ",
-                num(inactive.cm, 2),
-                " 点；这部分不计入当月 MTU 或直客交叉分组。"));
+    const noVisit = !valid(current.a) || !valid(current.conversion);
+    const pointsTitle = segmented ? "客群星积分" : "星积分";
+    function rewardSummary() {
+        return createNode("details", { className: "rewards" },
+            createNode("summary", null, `任务奖励 · 已完成 ${num(current.done)} 项　获得 ${num(current.badges)} 枚徽章　共 ${num(current.points)} 点`),
+            createNode("p", null, "每笔模拟订单解锁 4–12 项任务。完成一项得 5 点，每项完成的任务最多获得一枚徽章，额外加 3 点。"),
+            grid(["奖励类型", "数量", "单次奖励", "星积分"], [
+                ["完成任务", num(current.done), "5 点", num(5 * current.done)],
+                ["获得徽章", num(current.badges), "3 点", num(3 * current.badges)],
+                ["合计", "—", "—", num(current.points)]
+            ]));
     }
     function history() {
         const metrics = {
-            users: ["成交 MTU", "人", j => point(j).users],
+            users: ["成交人数", "人", j => point(j).users],
             cross: ["Direct × 付费", "人", j => slice(j, f, selectedTag, 3).base],
             direct: ["直客", "人", j => slice(j, f, selectedTag, 7).base],
             new: ["新客", "人", j => slice(j, f, 1).base],
             old: ["老客", "人", j => slice(j, f, 0).base],
             rep: ["月内复购率", "%", j => point(j).rep],
             ret: ["M1 留存率", "%", j => stats(j, f, selectedTag).ret],
-            orders: ["主单量", "单", j => point(j).unique],
-            freq: ["人均主单", "单/人", j => point(j).freq],
-            gmv: ["财务 GMV", "点", j => point(j).gmv],
-            revenue: ["财务收入", "点", j => point(j).rev],
-            net: ["财务净收入", "点", j => point(j).net],
-            asp: ["ASP", "点", j => point(j).asp],
-            tr: [rateName, "%", j => point(j).tr],
-            cm: [cmTitle, "点", j => point(j).cm],
-            value: ["人均 CM2", "点/人", j => point(j).value],
-            crossCM: ["交叉人均 CM2", "点/人", j => slice(j, f, selectedTag, 3).value],
+            orders: ["订单量", "单", j => point(j).unique],
+            freq: ["人均订单", "单/人", j => point(j).freq],
+            tasks: ["解锁任务", "项", j => point(j).tasks],
+            done: ["完成任务", "项", j => point(j).done],
+            badges: ["获得徽章", "枚", j => point(j).badges],
+            packSize: ["单均任务", "项", j => point(j).packSize],
+            taskRate: [rateName, "%", j => point(j).taskRate],
+            points: [pointsTitle, "点", j => point(j).points],
+            value: ["人均星积分", "点/人", j => point(j).value],
+            crossPoints: ["交叉人均星积分", "点/人", j => slice(j, f, selectedTag, 3).value],
         };
         if (!noVisit) {
-            metrics.a = ["模拟 MAU", "人", j => point(j).a];
-            metrics.cr = [f.c === all ? "CR" : "成交贡献 / MAU", "%", j => point(j).cr];
+            metrics.a = ["月访客", "人", j => point(j).a];
+            metrics.conversion = [f.c === all ? "购买转化率" : "买家 / 访客", "%", j => point(j).conversion];
         }
         if (segmented) {
             metrics.share = ["成交人数占比", "%", j => point(j).share];
             delete metrics.new;
             delete metrics.old;
         }
-        else {
-            metrics.unknownCM = ["未归因 CM2", "点", j => point(j).unknownCM];
-        }
+
         if (mask) {
             delete metrics.ret;
             delete metrics.direct;
             delete metrics.cross;
-            delete metrics.crossCM;
+            delete metrics.crossPoints;
         }
         const field = f.metric in metrics ? f.metric : "users";
         const [label, unit, get] = metrics[field];
-        const rate = unit === "%", fmt = (v) => rate ? pct(v, 2) : num(v, unit.includes("点") || field === "freq" ? 2 : 0);
+        const rate = unit === "%", fmt = (v) => rate ? pct(v, 2) : num(v, unit.includes("点") || field === "packSize" || field === "freq" ? 2 : 0);
         const rows = Array.from({ length: db.last }, (_, i) => i + 1).map(j => {
             const v = get(j), y = get(compareKey(j, 12)), p = get(compareKey(j, 1));
             return { j, v, y, p, yoy: diff(v, y, rate), mom: diff(v, p, rate), growth: diff(v, y) };
@@ -707,7 +620,7 @@ function Board() {
                     createNode("summary", null, "逐月明细 \u00B7 同比基数、变化与增速"),
                     grid(["报告月", label + " / " + unit, "上月同期", "环比", "去年同期", rate ? "同比差 / pp" : "同比变化", "同比增速"], [...rows].reverse().map(({ j, v, p, y, mom, growth }) => [periodLabel(j), fmt(v), fmt(p), delta(mom, rate) ?? "—", fmt(y), rate ? delta((v - y) * 100, true) ?? "—" : netChange(v - y, unit, fmt), delta(growth) ?? "—"])))));
     }
-    const orderRows = scopes.slice(1).map(g => ({ g, z: slice(m, { ...f, g }, selectedTag, mask) })).filter(x => x.z.base || x.z.hasFinance);
+    const orderRows = scopes.slice(1).map(g => ({ g, z: slice(m, { ...f, g }, selectedTag, mask) })).filter(x => x.z.base);
     function scopeSummary() {
         if (!orderRows.length)
             return null;
@@ -718,14 +631,14 @@ function Board() {
                     " \u00B7 ",
                     segment),
                 createNode("small", null,
-                    "模拟订单 \u00D7 模拟账本 \u00B7 ",
+                    "模拟订单 \u00D7 模拟任务 \u00B7 ",
                     time,
                     " \u00B7 点击切换，跨组用户分别计入")),
-            grid(["订单范围", "去重人数", segmented ? "占该范围成交" : "新客占比", "月频次", "主单 / 单", "GMV / 点", "财务收入 / 点", ...priceTitles], orderRows.map(({ g, z }) => [
+            grid(["订单范围", "去重人数", segmented ? "占该范围成交" : "新客占比", "月频次", "订单 / 单", "解锁任务 / 项", "完成任务 / 项", ...rewardTitles], orderRows.map(({ g, z }) => [
                 createNode("button", { className: "link", onClick: () => change({ g: g === f.g ? all : g }) },
                     g === f.g ? "✓ " : "",
                     name(g)),
-                num(z.base), pct(segmented ? div(z.base, slice(m, { ...f, g }).base) : div(z.fresh, z.base)), num(div(z.unique, z.base), 2), num(z.unique), compact(z.gmv), compact(z.rev), ...price(z)
+                num(z.base), pct(segmented ? div(z.base, slice(m, { ...f, g }).base) : div(z.fresh, z.base)), num(div(z.unique, z.base), 2), num(z.unique), compact(z.tasks), compact(z.done), ...rewardCells(z)
             ])));
     }
     function detailTable() {
@@ -735,14 +648,14 @@ function Board() {
             const z = slice(m, filter, isNew ? 1 : aud, isNew ? 0 : mix);
             const total = slice(m, filter, isNew ? 1 : aud);
             return { v, z, total };
-        }).filter(({ z }) => z.base > 0 || z.hasFinance).sort((a, b) => b.z.base - a.z.base);
+        }).filter(({ z }) => z.base > 0).sort((a, b) => b.z.base - a.z.base);
         if (!rows.length)
             return null;
         return createNode("section", null,
             title(isNew ? "N3" : "D3", `${isNew ? "新客下单" : bucket[mix]} · 按${dims[k]}拆分`, `${time} · ${"成交渠道 × 触达渠道"} · 展开对比维度，保留其他筛选 · 点击行名下钻`, tabs(k, ["c", "r", "s", "p", "g"], detail => change({ detail }), x => dims[x])),
-            grid([dims[k], "成交人数", ...(isNew ? ["首单 / 单", "后续单 / 单", "月内复购率"] : ["老客占比", "占该组成交", "主单 / 人"]), "GMV / 点", ...priceTitles], rows.map(({ v, z, total }) => [createNode("button", { className: "link", onClick: () => drill(k, v) },
+            grid([dims[k], "成交人数", ...(isNew ? ["首单 / 单", "后续单 / 单", "月内复购率"] : ["老客占比", "占该组成交", "订单 / 人"]), "解锁任务 / 项", ...rewardTitles], rows.map(({ v, z, total }) => [createNode("button", { className: "link", onClick: () => drill(k, v) },
                     f[k] === v ? "✓ " : "",
-                    name(v)), extra("按当月下单归属", z.base, rows[0].z.base), ...(isNew ? [num(z.firsts), num(z.unique - z.firsts), pct(z.rep)] : [pct(div(z.old, z.base)), pct(div(z.base, total.base)), num(div(z.unique, z.base), 2)]), compact(z.gmv), ...price(z)])));
+                    name(v)), extra("按当月下单归属", z.base, rows[0].z.base), ...(isNew ? [num(z.firsts), num(z.unique - z.firsts), pct(z.rep)] : [pct(div(z.old, z.base)), pct(div(z.base, total.base)), num(div(z.unique, z.base), 2)]), compact(z.tasks), ...rewardCells(z)])));
     }
     function originsTable(z, last) {
         const isChannel = f.acq === "渠道";
@@ -762,7 +675,7 @@ function Board() {
                     pct(div(n, z.base)),
                     meter(div(n, z.base))), delta(diff(n, before[i])) ?? "—"])));
     }
-    const moneyChange = (v) => createNode("b", { style: { color: v > 0 ? up : v < 0 ? down : muted } }, sign(v) + num(v, 2));
+    const pointChange = (v) => createNode("b", { style: { color: v > 0 ? up : v < 0 ? down : muted } }, sign(v) + num(v, 2));
     function drivers() {
         const prior = compareKey(m, f.bridge === "环比" ? 1 : 12);
         const base = slice(prior, f);
@@ -770,31 +683,28 @@ function Board() {
         const levels = dim === "p" ? productsForComparison : choices[dim];
         const changes = levels.slice(1).map(v => {
             const filter = { ...f, [dim]: v }, a = slice(m, filter, tag), b = slice(prior, filter, tag);
-            return { v, a, b, cm: a.cm - b.cm, n: a.base - b.base };
-        }).filter(({ a, b }) => a.base || a.hasFinance || b.base || b.hasFinance).sort((a, b) => Math.abs(b.cm) - Math.abs(a.cm));
-        const peak = Math.max(...changes.map(x => Math.abs(x.cm)), 1);
+            return { v, a, b, points: a.points - b.points, n: a.base - b.base };
+        }).filter(({ a, b }) => a.base || b.base).sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
+        const peak = Math.max(...changes.map(x => Math.abs(x.points)), 1);
         return createNode("section", null,
-            title("02", "新老客增长与利润贡献", `${time} 对比 ${tipPeriod(prior)} · 全客群拆分 · 点击身份进入专项`, tabs(f.bridge, ["环比", "同比"], bridge => change({ bridge }))),
-            grid(["归属", "MTU / 人", "人数净变动", "订单 / 单", "月频次", "财务收入 / 点", "CM2 / 点", "CM2 变动 / 点"], [
+            title("02", "新老客增长与积分贡献", `${time} 对比 ${tipPeriod(prior)} · 全客群拆分 · 点击身份进入专项`, tabs(f.bridge, ["环比", "同比"], bridge => change({ bridge }))),
+            grid(["归属", "买家 / 人", "人数净变动", "订单 / 单", "月频次", "完成任务 / 项", "星积分 / 点", "星积分 变动 / 点"], [
                 ...parts.map(([label, a, b]) => [createNode("button", { className: "link", onClick: () => change({ view: label + "专项" }) },
                         label,
                         " \u00B7 ",
                         pct(div(a.base, now.base)),
-                        " ↗"), num(a.base), netChange(a.base - b.base), num(a.unique), num(a.freq, 2), compact(a.rev), compact(a.cm), moneyChange(a.cm - b.cm)]),
-                ["未归因", "—", "—", "—", "—", compact(unknown.rev), compact(now.unknownCM), moneyChange(now.unknownCM - base.unknownCM)],
-                [createNode("b", null, "合计"), num(now.base), netChange(now.base - base.base), num(now.unique), num(now.freq, 2), compact(now.rev), compact(now.cm), moneyChange(now.cm - base.cm)]
+                        " ↗"), num(a.base), netChange(a.base - b.base), num(a.unique), num(a.freq, 2), compact(a.done), compact(a.points), pointChange(a.points - b.points)]),
+
+                [createNode("b", null, "合计"), num(now.base), netChange(now.base - base.base), num(now.unique), num(now.freq, 2), compact(now.done), compact(now.points), pointChange(now.points - base.points)]
             ]),
-            createNode("p", null,
-                "直客与新老客重叠，不重复计入增长；老客含仅有往期订单入账的 CM2 ",
-                compact(inactive.cm),
-                " 点。"),
-            title("03", "分维度增长贡献", `${segment} · 按 CM2 变动绝对值排序 · 展开${dims[dim]}，跨组人数不相加`, tabs(dim, ["s", "p", "c", "r", "g"], dim => change({ dim }), v => dims[v])),
-            grid([dims[dim], "MTU / 人", "人数净变动", "CM2 / 点", f.bridge + "变动 / 点", "影响方向", "ASP / 点", rateName], changes.map(({ v, a, n, cm }) => [
+            createNode("p", null, "每位买家只计入新客或老客一组。各组星积分为对应订单的任务和徽章奖励之和。"),
+            title("03", "分维度增长贡献", `${segment} · 按 星积分 变动绝对值排序 · 展开${dims[dim]}，跨组人数不相加`, tabs(dim, ["s", "p", "c", "r", "g"], dim => change({ dim }), v => dims[v])),
+            grid([dims[dim], "买家 / 人", "人数净变动", "星积分 / 点", f.bridge + "变动 / 点", "影响方向", "单均任务 / 项", rateName], changes.map(({ v, a, n, points }) => [
                 createNode("button", { className: "link", onClick: () => drill(dim, v) }, name(v)),
-                num(a.base), netChange(n), compact(a.cm), moneyChange(cm),
+                num(a.base), netChange(n), compact(a.points), pointChange(points),
                 createNode("div", { className: "balance" },
-                    createNode("span", { style: { left: cm < 0 ? 50 + cm * 50 / peak + "%" : "50%", width: Math.abs(cm) * 50 / peak + "%", background: cm < 0 ? down : up } })),
-                num(a.asp, 2), pct(a.tr, 2)
+                    createNode("span", { style: { left: points < 0 ? 50 + points * 50 / peak + "%" : "50%", width: Math.abs(points) * 50 / peak + "%", background: points < 0 ? down : up } })),
+                num(a.packSize, 2), pct(a.taskRate, 2)
             ])),
             scopeSummary());
     }
@@ -814,27 +724,22 @@ function Board() {
                     meter(div(a[i], old.base))),
                 netChange(a[i] - b[i]), netChange(a[i] - y[i])
             ])),
-            createNode("p", null,
-                "同范围未留存不等于平台流失。仅历史订单入账的老客 ",
-                num(inactive.fu),
-                " 人、CM2 ",
-                compact(inactive.cm),
-                " 点，不计入本月 MTU。"));
+            createNode("p", null, "同范围未留存不等于平台流失。"));
     }
     function retentionPanel(n) {
         const rows = windows.map(h => ({ h, z: journey(m, h, f, n).total })).filter(({ z }) => z.n);
         if (!rows.length)
             return null;
         return createNode("section", null,
-            title(isNew ? "N4" : "R3", `${tagName(String(n))}跨月复购`, `${time} · 按基期月首笔主单筛选，跟踪全平台复购 · 各行基期不同`),
-            grid(["观察节点", "基期月份", "基期人数", "观察月成交", "观察月复购率", "累计复购率", ...(n === 1 ? ["满 30 天人数", "30 天复购率"] : []), "观察月 CM2 / 点"], rows.map(({ h, z }) => [
+            title(isNew ? "N4" : "R3", `${tagName(String(n))}跨月复购`, `${time} · 按基期月首笔订单筛选，跟踪全平台复购 · 各行基期不同`),
+            grid(["观察节点", "基期月份", "基期人数", "观察月成交", "观察月复购率", "累计复购率", ...(n === 1 ? ["满 30 天人数", "30 天复购率"] : []), "观察月 星积分 / 点"], rows.map(({ h, z }) => [
                 "M" + h, periodLabel(m - h), num(z.n), num(z.kept), pct(div(z.kept, z.n), 2), pct(div(z.returned, z.n), 2),
-                ...(n === 1 ? [num(z.mature), pct(div(z.rep30, z.mature), 2)] : []), compact(z.cm)
+                ...(n === 1 ? [num(z.mature), pct(div(z.rep30, z.mature), 2)] : []), compact(z.points)
             ])),
             createNode("div", { className: "labelrow" },
                 createNode("small", null,
                     "累计复购率统计基期次月至截止日有成交的用户占比，观察月复购率仅看当月。",
-                    n === 1 ? "30 天复购含同日第二主单，仅统计已满 30 天者。" : ""),
+                    n === 1 ? "30 天复购含同日第二订单，仅统计已满 30 天者。" : ""),
                 createNode("button", { className: "link", onClick: () => change({ view: "价值与流向", tag: String(n), origin: "0", lag: "1" }) },
                     "追踪上月",
                     tagName(String(n)),
@@ -842,20 +747,20 @@ function Board() {
     }
     function newPanel() {
         const z = newNow;
-        const orderValues = (title, n, u, gmv, r, qty, cm) => [title, num(u), num(n), pct(div(n, z.unique)), compact(gmv), num(ratio(gmv, qty), 2), pct(ratio(r, gmv), 2), compact(cm)];
-        const r = f.rate === "收入" ? z.rev : z.net, fr = f.rate === "收入" ? z.firstRev : z.firstNet;
+        const orderValues = (title, n, u, tasks, hits, points) => [title, num(u), num(n), pct(div(n, z.unique)), compact(tasks), num(div(tasks, n), 2), pct(div(hits, tasks), 2), compact(points)];
+        const hits = f.rate === "完成" ? z.done : z.badges, firstHits = f.rate === "完成" ? z.firstDone : z.firstBadges;
         return createNode("section", null,
-            title("N1", "新客来源与首月消费", `${time} · 当月平台首单 UID · 按当月成交圈人 · ${grain}`),
-            strip([["新客 / 人", num(z.base), `占回算 MTU ${pct(div(z.base, now.base))}`],
+            title("N1", "新客来源与首月消费", `${time} · 当月平台首单用户 · 按当月成交圈人 · ${grain}`),
+            strip([["新客 / 人", num(z.base), `占成交人数 ${pct(div(z.base, now.base))}`],
                 ["首月复购率", pct(z.rep, 2), `当前范围 ≥ 2 单 ${num(z.repeats)} 人`],
                 ["上月新客 M1 留存", pct(fresh.ret, 2), `${num(fresh.kept)} / ${num(fresh.prev)} 人`],
-                ["新客人均 CM2 / 点", num(z.value, 2), `归因 ${num(z.fu)} 人 · ${compact(z.cm)} 点`]]),
+                ["新客人均星积分 / 点", num(z.value, 2), `买家 ${num(z.base)} 人 · ${compact(z.points)} 点`]]),
             createNode("div", { className: "break" },
                 originsTable(z, newPrev),
                 createNode("div", null,
                     createNode("b", null, "新客购买频次与价值"),
-                    createNode("small", null, "模拟订单 \u00D7 模拟账本 \u00B7 首单月表现"),
-                    grid(["首单月", "新客 / 人", "主单 / 人", "复购率", "人均 CM2 / 点"], cycle.map(j => { const a = slice(j, f, 1); return [periodLabel(j), num(a.base), num(div(a.unique, a.base), 2), pct(a.rep), num(a.value, 2)]; })),
+                    createNode("small", null, "模拟订单 \u00D7 模拟任务 \u00B7 首单月表现"),
+                    grid(["首单月", "新客 / 人", "订单 / 人", "复购率", "人均星积分 / 点"], cycle.map(j => { const a = slice(j, f, 1); return [periodLabel(j), num(a.base), num(div(a.unique, a.base), 2), pct(a.rep), num(a.value, 2)]; })),
                     createNode("div", { className: "note" }, "当月新客中的 Direct 与付费交叉用户"),
                     createNode("div", { className: "labelrow" },
                         createNode("b", { className: "num" },
@@ -863,10 +768,10 @@ function Board() {
                             " 人 \u00B7 ",
                             pct(div(slice(m, f, 1, 3).base, z.base))),
                         createNode("button", { onClick: () => change({ view: "直客专项", audience: "1", mix: "3" }) }, "查看新客交叉 →")))),
-            title("N2", "首单与后续订单", `${time} · 人数与主单按下单日，金额按财务入账日及品类 · 人数可交叉，金额可相加`),
-            grid(["阶段", "买家 / 人", "主单 / 单", "单量占比", "GMV / 点", "ASP / 点", rateName, "CM2 / 点"], [
-                orderValues("平台首单", z.firsts, z.base - z.later + z.both, z.firstGMV, fr, z.firstQty, z.firstCM),
-                orderValues("首月后续单", z.unique - z.firsts, z.later, z.gmv - z.firstGMV, r - fr, z.qty - z.firstQty, z.cm - z.firstCM)
+            title("N2", "首单与后续订单", `${time} · 人数可交叉，任务和积分按订单阶段分别统计`),
+            grid(["阶段", "买家 / 人", "订单 / 单", "单量占比", "解锁任务 / 项", "单均任务 / 项", rateName, "星积分 / 点"], [
+                orderValues("平台首单", z.firsts, z.base - z.later + z.both, z.firstTasks, firstHits, z.firstPoints),
+                orderValues("首月后续单", z.unique - z.firsts, z.later, z.tasks - z.firstTasks, hits - firstHits, z.points - z.firstPoints)
             ]),
             createNode("details", null,
                 createNode("summary", null, "新客首单来源 \u00D7 本月成交 \u00B7 列内构成"),
@@ -880,8 +785,8 @@ function Board() {
         const selected = f.c !== all || f.r !== all;
         const broad = { ...f, c: all, r: all };
         const crossAll = slice(m, broad, aud, 3), dcAll = slice(m, broad, aud, 7);
-        const groups = [3, 1, 2, 5, 6, 4].map(j => ({ j, z: slice(m, f, aud, j) })).filter(r => r.z.base > 0 || r.z.hasFinance);
-        const metrics = groups.map(({ j, z }) => [createNode("span", { className: j === 3 ? "num" : "" }, bucket[j]), num(z.base), pct(div(z.base, pool.base)), pct(div(z.old, z.base)), num(div(z.unique, z.base), 2), num(z.dorders), num(z.porders), compact(z.gmv), ...price(z)]);
+        const groups = [3, 1, 2, 5, 6, 4].map(j => ({ j, z: slice(m, f, aud, j) })).filter(r => r.z.base > 0);
+        const metrics = groups.map(({ j, z }) => [createNode("span", { className: j === 3 ? "num" : "" }, bucket[j]), num(z.base), pct(div(z.base, pool.base)), pct(div(z.old, z.base)), num(div(z.unique, z.base), 2), num(z.dorders), num(z.porders), compact(z.tasks), ...rewardCells(z)]);
         const z = target;
         const ageTitles = ["90 天内", "91–360 天", "361–720 天", "721–1080 天", "1080 天以上 / 未知"];
         const direction = [["Direct → 付费", x.dp], ["付费 → Direct", x.pd], ["同时或未知", x.base - x.dp - x.pd]];
@@ -915,22 +820,22 @@ function Board() {
                         " \u00B7 ",
                         pct(div(v, x.base)))))),
                 createNode("div", null,
-                    createNode("small", null, "交叉用户 CM2 / 点"),
-                    createNode("strong", null, compact(x.cm)),
+                    createNode("small", null, "交叉用户 星积分 / 点"),
+                    createNode("strong", null, compact(x.points)),
                     createNode("small", null,
                         "人均 ",
                         num(x.value, 2),
-                        " 点 \u00B7 归因 ",
-                        num(x.fu),
+                        " 点 \u00B7 买家 ",
+                        num(x.base),
                         " 人"))),
             strip([["月内有 Direct 单 / 人", num(directSet.base), `当前成交用户占比 ${pct(div(directSet.base, pool.base))}`],
-                ["直客当前范围频次¹", num(div(directSet.unique, directSet.base), 2), selected ? `主单 ${num(directSet.unique)} 单` : `其中 Direct ${num(div(directSet.dorders, directSet.base), 2)} 次`],
+                ["直客当前范围频次¹", num(div(directSet.unique, directSet.base), 2), selected ? `订单 ${num(directSet.unique)} 单` : `其中 Direct ${num(div(directSet.dorders, directSet.base), 2)} 次`],
                 selected ? ["直客贡献单量占比", pct(div(directSet.unique, pool.unique)), `${num(directSet.unique)} / ${num(pool.unique)} 单`] : ["直客 Direct 单占比", pct(div(directSet.dorders, directSet.unique)), `${num(directSet.dorders)} / ${num(directSet.unique)} 单`],
                 selected ? ["该渠道覆盖交叉人群", pct(div(x.base, crossAll.base)), `同范围全渠道交叉 ${num(crossAll.base)} 人`] : ["交叉人群 · Direct 单占比", pct(div(x.dorders, x.unique)), `Direct ${num(x.dorders)} · 付费 ${num(x.porders)} 单`]]),
-            createNode("div", { className: x.base ? "cross" : "" }, grid(["互斥人群", "人数", "占成交", "老客占比", "单 / 人", "Direct 单", "付费单", "GMV / 点", ...priceTitles], metrics)),
-            createNode("p", null, "\u00B9 频次按本月下单，金额取该客群在当前范围内本月入账的损益，含历史订单；当月未下单和未归因损益不计入互斥人群。"),
+            createNode("div", { className: x.base ? "cross" : "" }, grid(["互斥人群", "人数", "占成交", "老客占比", "单 / 人", "Direct 单", "付费单", "解锁任务 / 项", ...rewardTitles], metrics)),
+            createNode("p", null, "¹ 频次与星积分只统计所选范围的订单。渠道组合按当月全部订单判定。"),
             x.base > 0 && !selected && createNode("div", { className: "labelrow" },
-                createNode("small", null, "本范围内同时下过 Direct 和付费主单"),
+                createNode("small", null, "本范围内同时下过 Direct 和付费订单"),
                 createNode("b", null,
                     num(x.bothHere),
                     " 人　/　占交叉 ",
@@ -938,20 +843,20 @@ function Board() {
             x.base > 0 && createNode("div", { className: "break" },
                 createNode("div", null,
                     createNode("b", null, "交叉用户 \u00B7 月度变化"),
-                    createNode("small", null, "模拟订单 \u00D7 模拟账本 \u00B7 当月两类渠道均有订单"),
-                    grid(["月份", "交叉人数", "占当前成交", selected ? "交叉单量占比" : "Direct 单占比", "人均 CM2 / 点"], cycle.map(j => { const a = slice(j, f, aud, 3), b = slice(j, f, aud); return [periodLabel(j), num(a.base), pct(div(a.base, b.base)), pct(selected ? div(a.unique, b.unique) : div(a.dorders, a.unique)), num(a.value, 2)]; }))),
+                    createNode("small", null, "模拟订单 \u00D7 模拟任务 \u00B7 当月两类渠道均有订单"),
+                    grid(["月份", "交叉人数", "占当前成交", selected ? "交叉单量占比" : "Direct 单占比", "人均星积分 / 点"], cycle.map(j => { const a = slice(j, f, aud, 3), b = slice(j, f, aud); return [periodLabel(j), num(a.base), pct(div(a.base, b.base)), pct(selected ? div(a.unique, b.unique) : div(a.dorders, a.unique)), num(a.value, 2)]; }))),
                 createNode("div", null,
-                    createNode("b", null, "交叉用户 \u00B7 频次偏好与利润"),
+                    createNode("b", null, "交叉用户 \u00B7 频次偏好与积分"),
                     createNode("small", null,
                         "月内 Direct 与付费单数对比 \u00B7 ",
                         time,
                         "筛选内交叉用户"),
                     grid(["月内偏好", "人数", "占交叉"], ["Direct 更多", "两者相同", "付费更多"].map((v, i) => { const u = [x.dlead, x.tied, x.base - x.dlead - x.tied][i]; return [v, num(u), pct(div(u, x.base))]; })),
                     createNode("p", null,
-                        "同范围全渠道交叉 \u00B7 Direct 单 CM2 ",
-                        compact(crossAll.directCM),
-                        " 点　/　付费单 CM2 ",
-                        compact(crossAll.paidCM),
+                        "同范围全渠道交叉 \u00B7 Direct 单 星积分 ",
+                        compact(crossAll.directPoints),
+                        " 点　/　付费单 星积分 ",
+                        compact(crossAll.paidPoints),
                         " 点"))),
             createNode("div", { className: "head branch" },
                 createNode("div", null,
@@ -1009,22 +914,22 @@ function Board() {
         const z = journey(m, h, f, tag, origin), a = z.total;
         const channelOrder = [1, 3, 2, 5, 6, 4, 0];
         const chan = (i) => i === 0 ? "未复购" : bucket[i];
-        const tier = ["无归因入账", "≤ 0 点", "0–100 点（不含两端）", "≥ 100 点"];
+        const tier = ["0 点", "1–29 点", "30–59 点", "60 点及以上"];
         const rate = (r) => pct(div(r.n, a.n), 2);
         const paths = (items) => {
             const fills = [accent, palette[2], palette[3], muted, palette[1], ink, thin];
             return createNode("div", null,
                 createNode("div", { className: "pathbar" }, items.map(([label, r], i) => createNode("span", { key: label, title: `${label} · ${num(r.n)} 人 · ${rate(r)}`, style: { width: pct(div(r.n, a.n), 6), background: fills[i] } }))),
-                grid(["观察月去向", "人数", "占基期", "主单 / 人", "本月 CM2 / 点", "其中历史单 / 点", "本月人均 CM2 / 点"], items.map(([label, r], i) => [
+                grid(["观察月去向", "人数", "占基期", "订单 / 人", "本月 星积分 / 点", "获得徽章 / 枚", "本月人均星积分 / 点"], items.map(([label, r], i) => [
                     createNode("span", null,
                         createNode("span", { style: { color: fills[i] } }, "■　"),
                         label),
-                    num(r.n), rate(r), num(div(r.orders, r.n), 2), num(r.cm, 2), num(r.historical, 2), num(div(r.cm, r.n), 2)
+                    num(r.n), rate(r), num(div(r.orders, r.n), 2), num(r.points, 2), num(r.badges), num(div(r.points, r.n), 2)
                 ])));
         };
         const heat = (r, n) => {
             const share = div(r.n, n);
-            return createNode("span", { className: "heat", title: `${num(r.n)} 人 · ${pct(share, 2)} · CM2 ${num(r.cm, 2)} 点`, style: { background: `color-mix(in srgb,${accent} ${Math.round(38 * Math.sqrt(share || 0))}%,transparent)` } }, f.journeyMode === "人数" ? num(r.n) : f.journeyMode === "CM2 / 点" ? compact(r.cm) : pct(share, 2));
+            return createNode("span", { className: "heat", title: `${num(r.n)} 人 · ${pct(share, 2)} · 星积分 ${num(r.points, 2)} 点`, style: { background: `color-mix(in srgb,${accent} ${Math.round(38 * Math.sqrt(share || 0))}%,transparent)` } }, f.journeyMode === "人数" ? num(r.n) : f.journeyMode === "星积分 / 点" ? compact(r.points) : pct(share, 2));
         };
         function matrixGrid(rows, heads) {
             return createNode("div", { className: "flow" }, grid(["基期 ↓ / 观察月 →", "基期人数", ...heads], rows.filter(([, row]) => row.some(r => r.n)).map(([label, row]) => {
@@ -1032,7 +937,7 @@ function Board() {
                 return [label, num(n), ...row.map(r => heat(r, n))];
             })));
         }
-        const mode = tabs(f.journeyMode, ["行占比", "人数", "CM2 / 点"], journeyMode => change({ journeyMode }));
+        const mode = tabs(f.journeyMode, ["行占比", "人数", "星积分 / 点"], journeyMode => change({ journeyMode }));
         const availableNodes = windows.filter(i => base + i >= 1 && base + i <= db.last);
         const horizon = availableNodes.filter(i => i <= h);
         const entry = origin ? bucket[origin] : "全部渠道组合";
@@ -1045,15 +950,15 @@ function Board() {
                     pick("基期渠道组合", f.origin, ["0", "3", "1", "2", "7", "5", "6", "4"], origin => change({ origin }), v => v === "0" ? "全部渠道组合" : bucket[+v]),
                     tabs(f.tag, ["2", "1", "0"], tag => change({ tag }), cohortLabels)),
                 createNode("p", null,
-                    "顶部条件只筛基期月首笔主单；渠道组合按基期全月判定，随后看全平台。",
+                    "顶部条件只筛基期月首笔订单；渠道组合按基期全月判定，随后看全平台。",
                     partial(m) ? "观察月未结束，去向随每日成交变化。" : ""),
                 a.n > 0 ? strip([
                     ["基期用户 / 人", num(a.n), `${entry} · ${cohortLabels(f.tag)}`],
                     [`M${h} 平台复购率`, pct(div(a.kept, a.n), 2), `观察月成交 ${num(a.kept)} 人`],
                     ["观察月纯 Direct 率", rate(z.channels[1]), `${num(z.channels[1].n)} 人`],
                     ["跨品类购买率", pct(div(a.crossSell, a.n), 2), "购买过基期入口以外的一级品类"],
-                    ["观察月 CM2 / 点", compact(a.cm), `含历史单 ${compact(a.historical)} 点`],
-                    ["基期人均累计 CM2 / 点", num(div(a.baseCM + a.laterCM, a.n), 2), "基期至观察月 · 含未购者"]
+                    ["观察月 星积分 / 点", compact(a.points), `获得 ${compact(a.badges)} 枚徽章`],
+                    ["基期人均累计星积分 / 点", num(div(a.basePoints + a.laterPoints, a.n), 2), "基期至观察月 · 含未购者"]
                 ]) : createNode("div", { className: "notes" },
                     "所选基期首笔范围没有",
                     entry,
@@ -1071,11 +976,11 @@ function Board() {
                     matrixGrid(channelOrder.slice(0, -1).map(i => [chan(i), channelOrder.map(j => z.sources[i][j])]), channelOrder.map(chan)),
                     createNode("small", null, "每行分母为该基期组合全部用户，行占比合计 100%（显示有舍入）。色深表示人数占比。")),
                 createNode("section", null,
-                    title("V3", "品类留存与迁移", "按基期首笔一级品类区分原线复购、跨线加购与换线；金额为去向人群全平台入账。"),
+                    title("V3", "品类留存与迁移", "按基期首笔一级品类区分原线复购、跨线加购与换线；积分包含对应人群的全部任务奖励。"),
                     paths(["仅原品类", "原品类＋其他", "仅其他单一品类", "仅其他多条品类", "未复购"].map((v, i) => [v, z.products[[1, 2, 3, 4, 0][i]]])),
                     createNode("div", { className: "head branch" },
                         createNode("b", null, "入口品类 → 观察月购买组合"),
-                        tabs(f.journeyMode, ["行占比", "人数", "CM2 / 点"], journeyMode => change({ journeyMode }))),
+                        tabs(f.journeyMode, ["行占比", "人数", "星积分 / 点"], journeyMode => change({ journeyMode }))),
                     matrixGrid(groups.slice(1).map((p, i) => [name(p), z.productMatrix[i]]), [...groups.slice(1).map(p => "仅" + name(p)), "多品类", "未复购"]),
                     createNode("div", { className: "head branch" },
                         createNode("div", null,
@@ -1092,36 +997,36 @@ function Board() {
                                 " 人 \u00B7 占全部基期 ",
                                 pct(div(z.targets[2].n + z.targets[3].n, a.n), 2))),
                         tabs(f.target, groups.slice(1), target => change({ target }), name)),
-                    grid(["购买组合", "人数", "占基期", "全平台 CM2 / 点"], ["同时买入口与目标", "买目标未买入口", "入口即目标且继续买"].map((v, i) => {
+                    grid(["购买组合", "人数", "占基期", "全平台 星积分 / 点"], ["同时买入口与目标", "买目标未买入口", "入口即目标且继续买"].map((v, i) => {
                         const r = z.targets[[3, 2, 5][i]];
-                        return [v, num(r.n), rate(r), num(r.cm, 2)];
+                        return [v, num(r.n), rate(r), num(r.points, 2)];
                     })),
                     createNode("details", null,
                         createNode("summary", null, "标准款与限定款购买结构 \u00B7 按基期业务细分筛选入口"),
                         paths(["有标准款无限定款", "有限定款无标准款", "标准款及限定款", "仅未分类", "未复购"].map((v, i) => [v, z.geo[[1, 2, 3, 4, 0][i]]])))),
                 createNode("section", null,
-                    title("V4", "用户价值分层变化", "基期月 CM2 → 观察月 CM2 · 100 点是观察分界，非考核标准；未购者优先单列。", tabs(f.journeyMode, ["行占比", "人数", "CM2 / 点"], journeyMode => change({ journeyMode }))),
+                    title("V4", "用户价值分层变化", "基期月 星积分 → 观察月 星积分 · 按当月获得的星积分分组；未购者优先单列。", tabs(f.journeyMode, ["行占比", "人数", "星积分 / 点"], journeyMode => change({ journeyMode }))),
                     matrixGrid(tier.map((v, i) => [v, z.values[i]]), ["未复购", ...tier]),
                     createNode("p", null,
-                        "未归因损益不分摊。观察月未复购不等于永久流失，也可能有往期订单入账。",
-                        partial(m) ? "本月累计金额暂不与完整月作升降判断。" : "")),
+                        "未复购者单列。下单但未完成任务的买家归入 0 点组。",
+                        partial(m) ? "本月累计积分暂不与完整月作升降判断。" : "")),
                 createNode("section", null,
-                    title("V5", "客群累计贡献", `固定 ${periodLabel(base)} 的 ${num(a.n)} 人 · 切换下列节点锁定基期 · 累计含基期，不含 LTV 推演`, availableNodes.length > 1 ? tabs(f.lag, availableNodes.map(String), lag => change({ lag, m: String(base + Number(lag)) }), v => `M${v} · ${periodLabel(base + Number(v))}`) : null),
-                    grid(["节点", "截至", "累计复购率", "观察月复购率", "累计主单 / 人", "累计 GMV / 点", "累计 CM2 / 点", "累计 CM2 / 基期人"], [
-                        ["M0", db.periods[base], "—", "—", "—", "—", num(a.baseCM, 2), num(div(a.baseCM, a.n), 2)],
+                    title("V5", "客群累计贡献", `固定 ${periodLabel(base)} 的 ${num(a.n)} 人 · 切换下列节点锁定基期 · 累计含基期`, availableNodes.length > 1 ? tabs(f.lag, availableNodes.map(String), lag => change({ lag, m: String(base + Number(lag)) }), v => `M${v} · ${periodLabel(base + Number(v))}`) : null),
+                    grid(["节点", "截至", "累计复购率", "观察月复购率", "累计订单 / 人", "累计 解锁任务 / 项", "累计星积分 / 点", "累计星积分 / 基期人"], [
+                        ["M0", db.periods[base], "—", "—", "—", "—", num(a.basePoints, 2), num(div(a.basePoints, a.n), 2)],
                         ...horizon.map(i => {
                             const r = journey(base + i, i, f, tag, origin).total;
-                            return ["M" + i, db.periods[base + i], pct(div(r.returned, r.n), 2), pct(div(r.kept, r.n), 2), num(div(r.totalOrders, r.n), 2), compact(r.gmv), num(r.baseCM + r.laterCM, 2), num(div(r.baseCM + r.laterCM, r.n), 2)];
+                            return ["M" + i, db.periods[base + i], pct(div(r.returned, r.n), 2), pct(div(r.kept, r.n), 2), num(div(r.totalOrders, r.n), 2), compact(r.tasks), num(r.basePoints + r.laterPoints, 2), num(div(r.basePoints + r.laterPoints, r.n), 2)];
                         })
                     ]),
-                    createNode("small", null, "累计复购率从基期次月起算。累计 CM2 按入账月追踪归因用户，含历史单，不等同于获客回本或渠道增量收益。"))));
+                    createNode("small", null, "累计复购率从基期次月起算。累计星积分包括基期至观察月的所有任务奖励。"))));
     }
     const explain = createNode("div", { className: "notes" },
         createNode("b", null, "纯模拟数据 \u00B7 虚构零售场景"),
-        createNode("p", null, "所有市场、用户、订单和金额均由浏览器中的固定种子生成。金额是虚拟计价单位。"),
+        createNode("p", null, "市场、用户、订单和任务都在浏览器中生成。星积分是虚构的互动奖励，没有货币价值。"),
         createNode("p", null, "成交用户按人去重。月内复购指在所选范围购买至少两次；M1 留存锁定上月人群。"),
         createNode("p", null, "渠道按整月分组，迁移按基期月首笔购买筛人，之后追踪所有品类，未复购用户保留在分母内。"),
-        createNode("p", null, "模拟贡献 CM2 = 收入 − 虚构的履约和推广支出。LTV 为教学假设，不用于预测。"));
+        createNode("p", null, "单均任务 = 解锁任务数 ÷ 订单数。完成率和徽章获取率分别用完成数和徽章数除以解锁任务数。星积分 = 完成数 × 5 + 徽章数 × 3。"));
     return createNode("main", { className: "dashboard" },
         createNode("style", null, `
     .dashboard{--a:${accent};--m:${muted};--line:${thin};--surf:${t.bg.elevated};--wash:${t.fill.quaternary};--ink:${ink};background:${t.bg.editor};color:var(--ink);font:13px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;max-width:1470px;margin:auto;padding:16px 2.5% 36px;container-type:inline-size}
@@ -1198,11 +1103,11 @@ function Board() {
     .dashboard .plot span:nth-child(2):last-child{left:35%;width:30%;opacity:1}
     .dashboard .plot .zero{left:0;width:100%;height:1px;background:var(--line)}
     .dashboard summary{color:var(--a);font-size:12px;cursor:pointer;margin-top:10px}
-    .dashboard .reconciliation{margin-top:12px;padding:10px 13px;background:var(--surf);border:1px solid var(--line);border-radius:9px}
-    .dashboard .reconciliation summary{margin:0;font-size:13px;line-height:1.9}
-    .dashboard .reconciliation summary span{color:var(--m);white-space:nowrap}
-    .dashboard .reconciliation summary b{color:var(--ink)}
-    .dashboard .reconciliation tbody tr:last-child td{background:var(--wash);font-weight:600}
+    .dashboard .rewards{margin-top:12px;padding:10px 13px;background:var(--surf);border:1px solid var(--line);border-radius:9px}
+    .dashboard .rewards summary{margin:0;font-size:13px;line-height:1.9}
+    .dashboard .rewards summary span{color:var(--m);white-space:nowrap}
+    .dashboard .rewards summary b{color:var(--ink)}
+    .dashboard .rewards tbody tr:last-child td{background:var(--wash);font-weight:600}
     .dashboard .stamp{display:inline-block;font-size:12px;color:var(--m);font-weight:500;margin-left:12px;letter-spacing:0}
     .dashboard .filters{grid-template-columns:1fr 1fr .95fr .9fr 1.28fr 1fr auto}
     .dashboard .productPicker{position:relative}
@@ -1262,26 +1167,26 @@ function Board() {
                     title("01", segmented ? `${segment} · 成交与价值` : noVisit ? "成交与价值" : "流量与成交", `${time} · ${grain}`, createNode("div", { className: "tools" },
                         isDirect && tabs(f.mix, ["3", "7", "1", "2"], mix => change({ mix }), v => bucket[+v]),
                         !isNew && tabs(isDirect ? f.audience : f.tag, ["2", "1", "0"], v => change(isDirect ? { audience: v } : { tag: v }), cohortLabels),
-                        createNode("small", null, "TR 分子"),
-                        tabs(f.rate, ["收入", "净收入"], rate => change({ rate })))),
+                        createNode("small", null, "任务指标"),
+                        tabs(f.rate, ["完成", "徽章"], rate => change({ rate })))),
                     createNode("div", { className: "metrics" },
-                        segmented ? trend("成交人数占比", "share", "") : noVisit ? trend("人均主单", "freq", "单") : trend("模拟 MAU", "a", "人"),
-                        trend(segmented ? "客群 MTU" : "月成交 MTU", "users", "人"),
-                        segmented || noVisit ? trend("月内复购率", "rep", "") : trend(f.c === all ? "转化 CR" : "成交贡献 / MAU", "cr", ""),
+                        segmented ? trend("成交人数占比", "share", "") : noVisit ? trend("人均订单", "freq", "单") : trend("月访客", "a", "人"),
+                        trend(segmented ? "客群 买家" : "月买家", "users", "人"),
+                        segmented || noVisit ? trend("月内复购率", "rep", "") : trend(f.c === all ? "购买转化率" : "买家 / 访客", "conversion", ""),
                         trend("订单量", "orders", "单"),
-                        trend("均价 ASP", "asp", "点"),
-                        trend(f.rate === "收入" ? "变现率 TR" : "净 TR", "tr", ""),
-                        trend(cmTitle, "cm", "点")),
+                        trend("单均任务", "packSize", "项"),
+                        trend(rateName, "taskRate", ""),
+                        trend(pointsTitle, "points", "点")),
                     createNode("div", { className: "note" },
-                        "成交按下单日，财务按入账日及财务品类　\u00B7　",
-                        segmented ? `客群财务归因 ${num(current.fu)} 人，不含未归因金额` : noVisit ? "缺少同口径访问量，改列人均主单和月内复购率" : "MAU 仅按 触达渠道 筛渠道",
+                        "每完成一项任务得 5 点，每枚徽章额外加 3 点　·　",
+                        segmented ? "星积分随客群切换" : "访客仅按触达渠道筛选",
                         "　\u00B7　",
                         partial(m) ? `同期对比至 ${db.periods[compareKey(m, 1)]} / ${db.periods[compareKey(m, 12)]}` : "整月同比、环比"),
-                    current.base === 0 ? createNode("p", null, current.hasFinance ? "当前范围无当月成交，仍有入账记录。" : "当前筛选没有该客群的成交记录，请切换客群或放宽渠道筛选。") :
+                    current.base === 0 ? createNode("p", null, "当前筛选没有该客群的成交记录，请切换客群或放宽渠道筛选。") :
                         createNode("div", { className: "labelrow" },
                             createNode("span", null,
                                 segment,
-                                " MTU 环比",
+                                " 买家 环比",
                                 netChange(current.users - prev.users)),
                             selectedTag === 2 ? createNode("span", null,
                                 "新客",
@@ -1291,18 +1196,18 @@ function Board() {
                                 createNode("span", null,
                                     "月内复购 ",
                                     num(current.repeats),
-                                    " 人　/　人均主单 ",
+                                    " 人　/　人均订单 ",
                                     num(current.freq, 2),
                                     " 单")),
-                    reconciliation()),
+                    rewardSummary()),
                 !isJourney && history(),
                 isNew && newPanel(),
                 isDirect && directPanel(),
                 full && drivers(),
                 f.view === "老客专项" && tag === 0 && ageSources(),
                 f.view === "老客专项" && createNode("section", null,
-                    title("R2", `${tagName(f.tag)}经营 · 业绩、复购与留存`, `${time} · ${tagName(f.tag)} MTU ${num(ref.users)} 人 · M1 锁定上月身份和筛选范围`, tabs(f.tag, ["0", "1", "2"], tag => change({ tag }), tagName)),
-                    strip([[cmTitle + " / 点", compact(ref.cm), `归因人均 ${num(ref.value, 2)} 点 · ${num(ref.fu)} 人`],
+                    title("R2", `${tagName(f.tag)}经营 · 业绩、复购与留存`, `${time} · ${tagName(f.tag)} 买家 ${num(ref.users)} 人 · M1 锁定上月身份和筛选范围`, tabs(f.tag, ["0", "1", "2"], tag => change({ tag }), tagName)),
+                    strip([[pointsTitle + " / 点", compact(ref.points), `人均 ${num(ref.value, 2)} 点 · ${num(ref.base)} 人`],
                         ["月内复购率", pct(cohort.rep, 2), `≥2 单 ${num(cohort.repeats)} / ${num(ref.base)} 人`],
                         ["M1 成交留存率", pct(cohort.ret, 2), `留存 ${num(retained)} / ${num(cohort.prev)} 人`],
                         ["上月客群未留存 / 人", num(cohort.prev - retained), `上月${tagName(f.tag)} · 本月同范围未下单`]]),
@@ -1314,7 +1219,7 @@ function Board() {
                                     meter(z.ret))]; }))),
                         createNode("div", null,
                             createNode("p", null, "复购与业绩 \u00B7 当月客群"),
-                            grid(["月份", "主单 / 人", "复购率", "财务收入 / 点", "CM2 / 点"], cycle.map(j => { const z = stats(j, f, tag); return [periodLabel(j), num(div(z.unique, z.base), 2), pct(z.rep, 2), compact(z.rev), compact(z.cm)]; })))),
+                            grid(["月份", "订单 / 人", "复购率", "完成任务 / 项", "星积分 / 点"], cycle.map(j => { const z = stats(j, f, tag); return [periodLabel(j), num(div(z.unique, z.base), 2), pct(z.rep, 2), compact(z.done), compact(z.points)]; })))),
                     createNode("div", { className: "head", "data-module": "业绩拆分", style: { marginTop: 18 } },
                         createNode("div", null,
                             createNode("b", null,
@@ -1327,22 +1232,24 @@ function Board() {
                         createNode("div", { className: "tools" },
                             tabs(dim, ["s", "p", "c", "r", "g"], dim => change({ dim }), v => dims[v]),
                             pick("降序", f.rank, Object.keys(labelsBySort), rank => change({ rank }), v => labelsBySort[v]))),
-                    grid([dims[dim], "MTU / 人", "环比", "月频次", "月内复购", "M1 留存", "归因 UID / 人", ...priceTitles], ranking.map(({ v, z }) => [
+                    grid([dims[dim], "买家 / 人", "环比", "月频次", "月内复购", "M1 留存", "获得徽章 / 枚", ...rewardTitles], ranking.map(({ v, z }) => [
                         createNode("button", { className: "link", onClick: () => drill(dim, v) },
                             f[dim] === v ? "✓ " : "",
                             name(v)),
                         createNode("div", null,
                             num(z.users),
                             meter(div(z.users, peak))),
-                        delta(z.mom) ?? "—", num(z.freq, 2), pct(z.rep), pct(z.ret), num(z.fu), ...price(z)
+                        delta(z.mom) ?? "—", num(z.freq, 2), pct(z.rep), pct(z.ret), num(z.badges), ...rewardCells(z)
                     ]))),
                 f.view === "老客专项" && retentionPanel(tag),
                 f.view === "老客专项" && createNode("section", null, scopeSummary()),
-                isNew && l && createNode("section", null,
-                    title("N5", "新客价值 · 模拟 LTV", "教学假设：未来一年频次 = 1 + 3 × 首月复购率；每单贡献沿用模拟首月均值。"),
-                    strip([["净 LTV / 人", num(l.net, 2), "模拟年频次 × 单均贡献"], ["年频次", num(l.frequency, 2), "次 / 人"], ["单均收益", num(l.gain, 2), "模拟"], ["单均成本", num(l.cost, 2), "模拟"]]),
+                isNew && newNow.base > 0 && createNode("section", null,
+                    title("N5", "新客任务与徽章", "首月模拟任务表现 · 每项完成任务最多获得一枚徽章"),
+                    strip([["解锁任务", num(newNow.tasks), "项"], ["完成任务", num(newNow.done), "项"],
+                           ["获得徽章", num(newNow.badges), "枚"], ["人均星积分", num(newNow.value, 2), "点 / 人"]]),
                     tabs(f.ltab, ["成交渠道", "成交品类"], ltab => change({ ltab })),
-                    grid([f.ltab, "新客", "年频次", "模拟 LTV / 人"], lItems.map(({ v, z }) => [name(v), num(z.n), num(z.frequency, 2), num(z.net, 2)]))),
+                    grid([f.ltab, "新客", "任务完成率", "徽章获取率", "人均星积分"], rewardItems.map(({ v, z }) =>
+                        [name(v), num(z.base), pct(div(z.done, z.tasks)), pct(div(z.badges, z.tasks)), num(z.value, 2)]))),
                 createNode("div", { className: "note" },
                     time,
                     "　\u00B7　纯模拟数据　\u00B7　— 表示缺少可比基期或分母　\u00B7　模拟规则见页首"))));
