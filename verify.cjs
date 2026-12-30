@@ -4,13 +4,38 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const allowed = [".gitignore", "README.md", "dashboard.js", "demo.js", "index.html", "verify.cjs"];
 const read = file => fs.readFileSync(path.join(__dirname, file), "utf8");
-assert.deepEqual(fs.readdirSync(__dirname).filter(f => f !== ".git").sort(), allowed);
+assert.deepEqual(fs.readdirSync(__dirname).filter(f => f !== ".git").sort(), [...allowed, "preview"].sort());
 for (const file of allowed) {
   const stat = fs.lstatSync(path.join(__dirname, file));
   assert(stat.isFile() && stat.size < 180000, file);
   assert(!read(file).includes("\0"));
+}
+// Only publish reviewed captures from the synthetic demo, not arbitrary screenshots.
+const previews = {
+  "overview.png": "c4f6d409d9ae5777dbe5a3ab125bc2ee07adc19028bd2a81d6c654abc1bcf943",
+  "new.png": "559326248544c19cf9df9f20428987a5b10695afde51add14fd82492f876cb80",
+  "returning.png": "36552ce1ea874ffd38b3e6a53ab13ca9fafd53ad39447e7002ff977e15f7884b",
+  "channels.png": "eede7986d1ab951c32d2b9e7365a96ae7ee155af9344369e4262668912f20212",
+  "journey.png": "28e8dc521c8df1cc0e6355f4a46c26804cf951605c5cdba54e2bc689bca64e42",
+  "live.png": "f815147a4bb79975c658ce73c1ed684b0dd3633184755e0cb4a604a9d44899e4",
+  "filters.gif": "a59d2e669bc571b1f199672b445613b55bdca82aef7659eb403f479617ec57b8"
+};
+const previewDir = path.join(__dirname, "preview");
+assert(fs.lstatSync(previewDir).isDirectory());
+assert.deepEqual(fs.readdirSync(previewDir).sort(), Object.keys(previews).sort());
+const readme = read("README.md");
+assert(readme.includes("https://yutingzhu-1110.github.io/user-analytics-dashboard/"));
+for (const [name, hash] of Object.entries(previews)) {
+  const file = path.join(previewDir, name);
+  const stat = fs.lstatSync(file);
+  assert(stat.isFile() && stat.size < 1000000, name);
+  const bytes = fs.readFileSync(file);
+  assert(bytes.toString("hex").startsWith(name.endsWith(".gif") ? "474946383961" : "89504e470d0a1a0a"), name);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), hash, name);
+  assert(readme.includes(`preview/${name}`), name);
 }
 const html = read("index.html");
 assert.match(html, /connect-src 'none'/);

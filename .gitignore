@@ -6,3 +6,12 @@
 !/dashboard.js
 !/demo.js
 !/verify.cjs
+!/preview/
+/preview/*
+!/preview/overview.png
+!/preview/new.png
+!/preview/returning.png
+!/preview/channels.png
+!/preview/journey.png
+!/preview/live.png
+!/preview/filters.gif
