@@ -1,0 +1,8 @@
+# Deny by default. Review changes to this list before publishing.
+*
+!/.gitignore
+!/README.md
+!/index.html
+!/dashboard.js
+!/demo.js
+!/verify.cjs

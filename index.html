@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>用户经营分析看板 · 纯模拟数据</title>
+  <style>
+    body{background:#f4f6fa;margin:0}button,select{font-family:inherit}
+    .notice{padding:7px 14px;text-align:center;background:#e3edff;color:#244978;font:13px/1.5 system-ui,sans-serif}
+    .loading{position:fixed;inset:0;display:grid;place-items:center}
+    .loading::before{content:"";width:48px;height:48px;border:4px solid #dce6f7;border-top-color:#2457bd;border-radius:50%;animation:spin 1s linear infinite}
+    @keyframes spin{to{transform:rotate(1turn)}}
+    @media(prefers-reduced-motion:reduce){.loading::before{animation:none}}
+  </style>
+  <script defer src="demo.js"></script>
+  <script defer src="dashboard.js"></script>
+</head>
+<body>
+  <div class="notice">DEMO　/　纯模拟数据 · 虚构零售市场 · 所有金额均为虚拟点数</div>
+  <div id="root"><div class="loading" role="status" aria-label="正在生成模拟数据"></div></div>
+  <noscript>请启用 JavaScript 以生成演示数据。</noscript>
+</body>
+</html>
